@@ -58,6 +58,16 @@ function successResult(data) {
   return { success: true, data, response: jsonResponse(data, 200) };
 }
 
+/** Origin of the deployment-configured endpoint, which may legitimately be internal. */
+function configuredOrigin(provider, providerConfig) {
+  if (provider.id !== "searxng") return [];
+  try {
+    return [new URL(providerConfig.baseUrl).origin];
+  } catch {
+    return [];
+  }
+}
+
 /**
  * Run a single dedicated search provider attempt.
  * @returns {Promise<{success:boolean, status?:number, error?:string, data?:object}>}
@@ -101,7 +111,11 @@ async function tryDedicatedProvider({ provider, providerConfig, body, credential
   log?.info?.("SEARCH", `${provider.id} | "${params.query.slice(0, 80)}" | type=${params.searchType}`);
 
   try {
-    const resp = await fetchPublic(url, { ...init, headers: sanitizeHeaders(init.headers), signal: controller.signal });
+    // The deployment can configure SearXNG on loopback or a private network.
+    // Other origins still go through the public URL checks.
+    const resp = await fetchPublic(url, { ...init, headers: sanitizeHeaders(init.headers), signal: controller.signal }, {
+      trustedOrigins: configuredOrigin(provider, providerConfig),
+    });
     clearTimeout(timer);
     if (!resp.ok) {
       const errText = await resp.text().catch(() => "");

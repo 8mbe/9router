@@ -10,7 +10,7 @@ import { proxyAwareFetch } from "../utils/proxyFetch.js";
 import { refreshClineToken } from "../services/tokenRefresh/providers.js";
 import { injectReasoningContent } from "../utils/reasoningContentInjector.js";
 import { stripUnsupportedParams } from "../translator/concerns/paramSupport.js";
-import { extractClaudeSessionIdFromUserId } from "../utils/claudeCloaking.js";
+import { extractClaudeSessionIdFromUserId, finalizeClaudeRequest, applyClaudeRequestHeaders, isOfficialAnthropicBase, needsClaudeIdentity, ensureClaudeAccountIdentity } from "../utils/claudeCloaking.js";
 import { CLAUDE_CODE } from "../config/claudeCodeConstants.js";
 import { wantsGeminiLongDecode, withGeminiLongDecode } from "../utils/geminiLongDecode.js";
 
@@ -109,6 +109,9 @@ export class DefaultExecutor extends BaseExecutor {
   // Gemini 4 long decode: a gemini-format request asking for more than one hop's output
   // re-sends the same body with the top-level continuationToken until the model finishes.
   async execute(args) {
+    if (needsClaudeIdentity(this.provider, this.config.format, args.credentials)) {
+      await ensureClaudeAccountIdentity(args.credentials, args.proxyOptions, args.log);
+    }
     const result = await super.execute(args);
     if (this.config.format !== "gemini" || !result?.response?.ok) return result;
     if (!wantsGeminiLongDecode(this.provider, args.model, result.transformedBody?.generationConfig)) return result;
@@ -134,7 +137,14 @@ export class DefaultExecutor extends BaseExecutor {
       stripUnsupportedParams(this.provider, model, transformed);
     }
 
-    return injectReasoningContent({ provider: this.provider, model, body: transformed });
+    // Fingerprint work must happen on the final business body: token savers,
+    // schema fallbacks and reasoning injection can all reshape it.
+    return finalizeClaudeRequest(
+      injectReasoningContent({ provider: this.provider, model, body: transformed }),
+      this.provider,
+      this.config.format,
+      credentials
+    );
   }
 
   applyNousAttribution(model, body, stream, credentials) {
@@ -242,17 +252,17 @@ export class DefaultExecutor extends BaseExecutor {
     // combo silently falls through to the next model. The model id gates this:
     // a node fronting Kimi or GLM answers on its own ids and never matches, so
     // gateways that would choke on unknown beta flags are left untouched.
-    const isClaudeModel = typeof model === "string" && /^claude-/.test(model);
-    // Client-sent beta flags (e.g. a newer Claude Code) are unioned in so a
-    // feature the client opted into is not dropped on the way upstream.
     const clientBeta = credentials?.rawHeaders?.["anthropic-beta"];
     const runtimeHop = credentials?.rawHeaders?.[CLAUDE_CODE.runtimeHopHeader];
-    if (runtimeHop && this.provider?.startsWith?.(CLAUDE_CODE.providerPrefix)) headers[CLAUDE_CODE.runtimeHopHeader] = runtimeHop;
-    if (model && (this.provider === "claude" || this.provider === "anthropic"
-      || (this.provider?.startsWith?.("anthropic-compatible-") && isClaudeModel))) {
+    if (runtimeHop && this.provider?.startsWith?.(CLAUDE_CODE.providerPrefix)) {
+      headers[CLAUDE_CODE.runtimeHopHeader] = runtimeHop;
+    }
+    if (this.provider === "anthropic" && model) {
       headers["Anthropic-Beta"] = mergeAnthropicBeta(selectAnthropicBeta(model, body, credentials?.contextMarker), clientBeta);
     } else if (this.provider === "anthropic" && clientBeta) {
       headers["Anthropic-Beta"] = mergeAnthropicBeta(headers["Anthropic-Beta"], clientBeta);
+    } else {
+      applyClaudeRequestHeaders(headers, this.provider, model, body, credentials);
     }
 
     // Claude Code tags every request with a per-session UUID. Providers that
@@ -270,8 +280,8 @@ export class DefaultExecutor extends BaseExecutor {
 
     // Strip first-party Claude Code identity headers for non-Anthropic anthropic-compatible upstreams
     if (this.provider?.startsWith?.("anthropic-compatible-")) {
-      const baseUrl = credentials?.providerSpecificData?.baseUrl || "";
-      const isOfficialAnthropic = baseUrl === "" || baseUrl.includes("api.anthropic.com");
+      const baseUrl = credentials?.runtimeTransport?.baseUrl || credentials?.providerSpecificData?.baseUrl || "";
+      const isOfficialAnthropic = isOfficialAnthropicBase(baseUrl);
       if (!isOfficialAnthropic) {
         // Some third-party Anthropic-compatible gateways require Bearer auth in
         // addition to x-api-key. Send both (x-api-key already set above) so
@@ -301,7 +311,9 @@ export class DefaultExecutor extends BaseExecutor {
       }
     }
 
-    if (stream) headers["Accept"] = "text/event-stream";
+    // Claude Code sends application/json even for streaming; Anthropic picks SSE
+    // from the body. Keep any provider-specific Accept set above.
+    if (stream && !headers["Accept"]) headers["Accept"] = "text/event-stream";
     return headers;
   }
 

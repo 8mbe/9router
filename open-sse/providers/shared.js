@@ -30,7 +30,9 @@ export function mapStainlessArch() {
 export const ANTHROPIC_API_VERSION = "2023-06-01";
 // Floor version only; the live value comes from npm (utils/claudeCliVersion.js)
 // and outbound claude-cli/x.y.z headers are rewritten in proxyAwareFetch.
-export const CLAUDE_CLI_VERSION = "2.1.322";
+export const CLAUDE_CLI_VERSION = "2.1.337";
+// Entrypoint the gateway presents for every Claude OAuth request (UA + billing).
+export const CLAUDE_CODE_ENTRYPOINT = "cli";
 setClaudeCliFallback(CLAUDE_CLI_VERSION);
 
 // === Claude Code client fingerprint ===
@@ -38,8 +40,8 @@ setClaudeCliFallback(CLAUDE_CLI_VERSION);
 // (a reverse proxy that records the real request before forwarding it upstream).
 // Re-run that script after a CLI upgrade and refresh the three constants below
 // rather than guessing — providers such as agentrouter gate on this identity.
-export const CLAUDE_SDK_VERSION = "0.112.1";   // X-Stainless-Package-Version
-export const CLAUDE_NODE_VERSION = "v26.3.0";  // X-Stainless-Runtime-Version
+export const CLAUDE_SDK_VERSION = "0.128.0";   // X-Stainless-Package-Version
+export const CLAUDE_NODE_VERSION = "v26.12.1"; // X-Stainless-Runtime-Version
 
 // Shared Claude-compatible API headers (reused across claude-format providers
 // that merely speak the Anthropic wire format — GLM, Kimi, MiniMax, DeepSeek…).
@@ -101,7 +103,7 @@ export const CLAUDE_CLI_SPOOF_HEADERS = {
   "Anthropic-Version": ANTHROPIC_API_VERSION,
   "Anthropic-Beta": selectAnthropicBeta(),
   "Anthropic-Dangerous-Direct-Browser-Access": "true",
-  "User-Agent": `claude-cli/${CLAUDE_CLI_VERSION} (external, cli)`,
+  "User-Agent": `claude-cli/${CLAUDE_CLI_VERSION} (external, ${CLAUDE_CODE_ENTRYPOINT})`,
   "X-App": "cli",
   "X-Stainless-Retry-Count": "0",
   "X-Stainless-Runtime-Version": CLAUDE_NODE_VERSION,

@@ -21,13 +21,17 @@ export default {
     baseUrl: "https://api.anthropic.com/v1/messages",
     format: "claude",
     urlSuffix: "?beta=true",
-    // Same Claude Code fingerprint as the `anthropic` provider — single source
-    // in providers/shared.js, captured by scripts/capture-claude-headers.mjs.
-    // Anthropic-Beta here is only the static fallback: default.js recomputes it
-    // per-model in buildHeaders().
-    headers: { ...CLAUDE_CLI_SPOOF_HEADERS },
+    headers: {
+      ...CLAUDE_CLI_SPOOF_HEADERS,
+      "Anthropic-Beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,inline-tools-2026-09-15,advisor-tool-2026-03-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24",
+    },
     quirks: {
       cloakToolsOnOAuth: true,
+    },
+    // A transport reset never reached the model; retrying three times only
+    // adds latency. One fresh-socket attempt is enough.
+    retry: {
+      502: { attempts: 1, delayMs: 0 },
     },
     auth: {
       apiKey: {

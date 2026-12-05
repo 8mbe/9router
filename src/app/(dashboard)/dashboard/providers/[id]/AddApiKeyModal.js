@@ -8,6 +8,8 @@ import CustomApiOptions from "@/shared/components/CustomApiOptions";
 import { planBulkAdd } from "@/shared/utils/bulkAdd";
 import { validateBulkEntry, usesClaudeCodeModelCheck } from "@/shared/utils/bulkValidation";
 import { importBulkApiKeys } from "@/shared/utils/bulkImport";
+import AzureDeploymentPoolFields from "@/shared/components/AzureDeploymentPoolFields";
+import { parseAzureDeploymentNames } from "open-sse/providers/azureDeployment.js";
 
 const BULK_PLACEHOLDER = `name1|sk-key1\nname2|sk-key2\nsk-key-only-auto-named`;
 
@@ -47,8 +49,11 @@ export default function AddApiKeyModal({ isOpen, initialMode = "single", provide
     azureEndpoint: "",
     apiVersion: "2024-10-01-preview",
     deployment: "",
+    deploymentMode: "fixed",
+    deploymentNames: "",
     organization: "",
   });
+  const azurePool = parseAzureDeploymentNames(azureData.deploymentNames);
   const [cloudflareData, setCloudflareData] = useState({ accountId: "" });
   const [bedrockData, setBedrockData] = useState({
     profile: "",
@@ -141,6 +146,8 @@ export default function AddApiKeyModal({ isOpen, initialMode = "single", provide
         azureEndpoint: azureData.azureEndpoint,
         apiVersion: azureData.apiVersion,
         deployment: azureData.deployment,
+        deploymentMode: azureData.deploymentMode,
+        ...(azureData.deploymentMode === "pool" ? { enabledModels: azurePool } : {}),
         organization: azureData.organization,
       };
     }
@@ -654,6 +661,7 @@ export default function AddApiKeyModal({ isOpen, initialMode = "single", provide
                 onChange={(e) => setAzureData({ ...azureData, apiVersion: e.target.value })}
                 placeholder="2024-10-01-preview"
               />
+              <AzureDeploymentPoolFields data={azureData} onChange={setAzureData} />
               <Input
                 label="Organization"
                 value={azureData.organization}
@@ -693,7 +701,7 @@ export default function AddApiKeyModal({ isOpen, initialMode = "single", provide
         </p>
 
         <div className="flex gap-2">
-          <Button onClick={handleSubmit} fullWidth disabled={saving || (!isOllamaLocal && (!formData.name || !apiKeySatisfied())) || (isAzure && (!azureData.azureEndpoint || !azureData.deployment || !azureData.organization)) || (isCloudflareAi && !cloudflareData.accountId)}>
+          <Button onClick={handleSubmit} fullWidth disabled={saving || (!isOllamaLocal && (!formData.name || !apiKeySatisfied())) || (isAzure && (!azureData.azureEndpoint || !azureData.deployment || !azureData.organization || (azureData.deploymentMode === "pool" && !azurePool.length))) || (isCloudflareAi && !cloudflareData.accountId)}>
             {saving ? "Saving..." : "Save"}
           </Button>
           <Button onClick={handleClose} variant="ghost" fullWidth disabled={saving}>
