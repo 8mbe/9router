@@ -263,6 +263,7 @@ export async function handleImageGenerationCore({
             "Content-Disposition": `inline; filename="image.${fmt === "jpeg" ? "jpg" : fmt}"`,
             "Access-Control-Allow-Origin": "*",
             ...(adapter.responseHeaders?.(providerResponse) || {}),
+            ...adapter.binaryResponseHeaders?.(finalBody),
           },
         }),
       };

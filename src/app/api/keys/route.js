@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { getApiKeys, createApiKey } from "@/lib/localDb";
-import { getApiKeySpend } from "@/lib/db/index.js";
+import { getApiKeySpend, getApiKeyPeriodUsage } from "@/lib/db/index.js";
 import { getConsistentMachineId } from "@/shared/utils/machineId";
+import { keyLimitStatus, validateKeyLimitInput } from "@/shared/utils/keyLimits.js";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +11,11 @@ export const dynamic = "force-dynamic";
 export async function GET(request) {
   try {
     const keys = await getApiKeys();
+    // Current-period usage for the dashboard meter; only keys with a limit/expiry.
+    for (const k of keys) {
+      const usage = k.limit ? await getApiKeyPeriodUsage(k.key, k.limit.reset) : null;
+      k.limitStatus = keyLimitStatus(k, usage);
+    }
 
     const wantSpend = new URL(request.url).searchParams.get("spend") === "1";
     if (!wantSpend) return NextResponse.json({ keys });
@@ -46,9 +52,12 @@ export async function POST(request) {
       return NextResponse.json({ error: "Name is required" }, { status: 400 });
     }
 
+    const limits = validateKeyLimitInput(body);
+    if (!limits.ok) return NextResponse.json({ error: limits.error }, { status: 400 });
+
     // Always get machineId from server
     const machineId = await getConsistentMachineId();
-    const apiKey = await createApiKey(name, machineId);
+    const apiKey = await createApiKey(name, machineId, limits.value);
 
     return NextResponse.json({
       key: apiKey.key,

@@ -1,11 +1,11 @@
 "use client";
 
-import { useState, useId } from "react";
+import { useEffect, useState, useId } from "react";
 import PropTypes from "prop-types";
 import { Button, Badge, Input, Modal, Select } from "@/shared/components";
 import { AI_PROVIDERS, isAnthropicCompatibleProvider, isOpenAICompatibleProvider, isCustomEmbeddingProvider } from "@/shared/constants/providers";
 import CustomApiOptions from "@/shared/components/CustomApiOptions";
-import { planBulkAdd } from "@/shared/utils/bulkAdd";
+import { nextConnectionName, planBulkAdd } from "@/shared/utils/bulkAdd";
 import { validateBulkEntry, usesClaudeCodeModelCheck } from "@/shared/utils/bulkValidation";
 import { importBulkApiKeys } from "@/shared/utils/bulkImport";
 import AzureDeploymentPoolFields from "@/shared/components/AzureDeploymentPoolFields";
@@ -93,6 +93,18 @@ export default function AddApiKeyModal({ isOpen, initialMode = "single", provide
   };
   const [cliDetecting, setCliDetecting] = useState(false);
   const [cliDetectError, setCliDetectError] = useState(null);
+
+  // Prefill the connection name as "<provider> <n>" using the indexes already
+  // taken. existingNames arrives as a new array every render, so depend on a
+  // stable key to avoid resetting what the user is typing.
+  const existingNamesKey = (existingNames || []).join("\n");
+  useEffect(() => {
+    if (!isOpen) return;
+    const names = existingNamesKey ? existingNamesKey.split("\n") : [];
+    // Reset to the suggested name whenever the dialog opens.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setFormData((prev) => ({ ...prev, name: nextConnectionName(providerName || provider, names) }));
+  }, [isOpen, providerName, provider, existingNamesKey]);
 
   const handleCommandCodeAutoImport = async () => {
     setCliDetecting(true);
@@ -458,7 +470,7 @@ export default function AddApiKeyModal({ isOpen, initialMode = "single", provide
               placeholder="http://localhost:11434"
               className="flex-1"
             />
-            <div className="pt-6">
+            <div className="pt-7">
               <Button onClick={handleValidate} disabled={validating || saving} variant="secondary">
                 {validating ? "Checking..." : "Check"}
               </Button>
@@ -468,9 +480,9 @@ export default function AddApiKeyModal({ isOpen, initialMode = "single", provide
         {provider === "commandcode" && (
           <div className="flex items-center justify-between p-3 rounded bg-accent/10 border border-accent/20">
             <div>
-              <div className="text-xs font-medium text-text">Command Code CLI detected?</div>
+              <div className="text-xs font-medium text-text-main">Command Code CLI detected?</div>
               <div className="text-xs text-text-muted">Import API key directly from ~/.commandcode/auth.json</div>
-              {cliDetectError && <div className="text-xs text-red-400 mt-1">{cliDetectError}</div>}
+              {cliDetectError && <div className="text-xs text-red-700 dark:text-red-400 mt-1">{cliDetectError}</div>}
             </div>
             <Button
               size="sm"
@@ -492,7 +504,7 @@ export default function AddApiKeyModal({ isOpen, initialMode = "single", provide
               placeholder={credentialPlaceholder}
               className="flex-1"
             />
-            <div className="pt-6">
+            <div className="pt-7">
               <Button onClick={handleValidate} disabled={!apiKeySatisfied() || validating || saving} variant="secondary">
                 {validating ? "Checking..." : "Check"}
               </Button>

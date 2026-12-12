@@ -151,6 +151,8 @@ import p148 from "./zed.js";
 import p149 from "./opendesign-go.js";
 import p150 from "./deeprelay.js";
 import p151 from "./qwencloud.js";
+import p152 from "./desearch.js";
+import p153 from "./google-ai-plan.js";
 export default [
   p0,
   p1,
@@ -304,4 +306,6 @@ export default [
   p149,
   p150,
   p151,
+  p152,
+  p153,
 ];
