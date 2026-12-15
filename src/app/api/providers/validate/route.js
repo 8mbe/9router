@@ -18,6 +18,7 @@ import { normalizeProviderId } from "@/lib/providerNormalization";
 import { TREG_CONFIG } from "open-sse/config/treg.js";
 import { buildTregHeaders } from "open-sse/handlers/treg/client.js";
 import { fetchCustomApiDiagnostic } from "@/lib/network/customApi";
+import { createKimiApiKeyProbe, isKimiApiKeyAccepted } from "open-sse/services/kimi.js";
 
 // Probe a webSearch/webFetch provider using its searchConfig/fetchConfig.
 // Returns true if API key is accepted (status !== 401 && !== 403).
@@ -372,7 +373,6 @@ export async function POST(request) {
         }
         case "glm":
         case "glm-cn":
-        case "kimi":
         case "minimax":
         case "minimax-cn":
         case "alicode-intl":
@@ -406,6 +406,15 @@ export async function POST(request) {
             // 400 = model resolution error but auth passed (e.g. agentrouter "no available channel")
             isValid = res.status !== 401 && res.status !== 403;
           }
+          break;
+        }
+        case "kimi": {
+          const probe = createKimiApiKeyProbe(apiKey);
+          const res = await fetch(probe.url, {
+            ...probe.options,
+            signal: AbortSignal.timeout(8000)
+          });
+          isValid = isKimiApiKeyAccepted(res.status);
           break;
         }
         case "volcengine-ark":
