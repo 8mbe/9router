@@ -200,12 +200,35 @@ function isPublicApi(pathname) {
 // Shared with src/proxy.js — the mimo login branch must respect dashboard auth.
 export { isAuthenticated };
 
+function parseConfiguredOrigin(raw) {
+  const value = (raw || "").trim();
+  if (!value) return null;
+  try {
+    const parsed = new URL(value);
+    if (parsed.protocol === "http:" || parsed.protocol === "https:") {
+      return parsed.origin;
+    }
+  } catch {
+    // Ignore malformed env values and fall back to request.url
+  }
+  return null;
+}
+
+function getRedirectOrigin(request) {
+  return (
+    parseConfiguredOrigin(process.env.BASE_URL) ||
+    parseConfiguredOrigin(process.env.NEXT_PUBLIC_BASE_URL) ||
+    request.url
+  );
+}
+
 export const __test__ = {
   isLocalRequest,
   isPublicLlmApi,
   extractApiKey,
   canAccessPublicLlmApi,
   canAccessLocalOnlyRoute,
+  getRedirectOrigin,
 };
 
 export async function proxy(request) {
@@ -255,7 +278,7 @@ export async function proxy(request) {
           const tunnelHost = settings.tunnelUrl ? new URL(settings.tunnelUrl).hostname.toLowerCase() : "";
           const tailscaleHost = settings.tailscaleUrl ? new URL(settings.tailscaleUrl).hostname.toLowerCase() : "";
           if ((tunnelHost && host === tunnelHost) || (tailscaleHost && host === tailscaleHost)) {
-            return NextResponse.redirect(new URL("/login", request.url));
+            return NextResponse.redirect(new URL("/login", getRedirectOrigin(request)));
           }
         }
       }
@@ -272,16 +295,16 @@ export async function proxy(request) {
       if (await verifyDashboardAuthToken(token)) {
         return NextResponse.next();
       } else {
-        return NextResponse.redirect(new URL("/login", request.url));
+        return NextResponse.redirect(new URL("/login", getRedirectOrigin(request)));
       }
     }
 
-    return NextResponse.redirect(new URL("/login", request.url));
+    return NextResponse.redirect(new URL("/login", getRedirectOrigin(request)));
   }
 
   // Redirect / to /dashboard if logged in, or /dashboard if it's the root
   if (pathname === "/") {
-    return NextResponse.redirect(new URL("/dashboard", request.url));
+    return NextResponse.redirect(new URL("/dashboard", getRedirectOrigin(request)));
   }
 
   return NextResponse.next();

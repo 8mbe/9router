@@ -82,6 +82,16 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
 
   // Define all useCallback hooks BEFORE the useEffects that reference them
 
+  // Stop the proxy owned by THIS modal session, at most once. Re-renders,
+  // repeated closes, and post-completion calls are all no-ops by construction.
+  const stopOwnedProxy = useCallback(() => {
+    const flow = flowRef.current;
+    if (flow.proxyStarted && !flow.stopSent && flow.proxyProvider) {
+      flow.stopSent = true;
+      fetch(`/api/oauth/${flow.proxyProvider}/stop-proxy`).catch(() => {});
+    }
+  }, []);
+
   // Exchange tokens
   const exchangeTokens = useCallback(async (code, state) => {
     if (!authData) return;
@@ -105,13 +115,14 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
 
+      stopOwnedProxy();
       setStep("success");
       onSuccessRef.current?.();
     } catch (err) {
       setError(err.message);
       setStep("error");
     }
-  }, [authData, provider, oauthMeta, reconnectConnectionId]);
+  }, [authData, provider, oauthMeta, reconnectConnectionId, stopOwnedProxy]);
 
   const completeXaiManualCode = useCallback(async (code) => {
     if (!authData?.state) return;
@@ -195,16 +206,6 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
     setStep("error");
     setPolling(false);
   }, [provider, reconnectConnectionId]);
-
-  // Stop the proxy owned by THIS modal session, at most once. Re-renders,
-  // repeated closes, and post-completion calls are all no-ops by construction.
-  const stopOwnedProxy = useCallback(() => {
-    const flow = flowRef.current;
-    if (flow.proxyStarted && !flow.stopSent && flow.proxyProvider) {
-      flow.stopSent = true;
-      fetch(`/api/oauth/${flow.proxyProvider}/stop-proxy`).catch(() => {});
-    }
-  }, []);
 
   // Trae/Windsurf/Zed proxy OAuth flow: dynamic-port local callback → auto exchange.
   const startProxyFlow = useCallback(async (providerId) => {
@@ -637,6 +638,7 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
       if (callbackProcessedRef.current) return; // Already processed
 
       const { code, token, state, error: callbackError, errorDescription } = data;
+      if (authData.state && state && state !== authData.state) return;
 
       if (callbackError) {
         callbackProcessedRef.current = true;
@@ -795,6 +797,8 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error);
+        callbackProcessedRef.current = true;
+        stopOwnedProxy();
         setStep("success");
         onSuccessRef.current?.();
         return;
@@ -897,17 +901,39 @@ export default function OAuthModal({ isOpen, provider, providerInfo, onSuccess, 
                     <span className="text-sm">Waiting for browser authorization…</span>
                   </div>
                 )}
-                {step === "input" && (
+                {(step === "input" || (step === "waiting" && !isLocalhost)) && (
                   <div className="space-y-3">
-                    <p className="text-sm text-text-muted">
-                      Popup was blocked. After authorizing in the browser, paste the full callback URL here:
-                    </p>
-                    <Input
-                      value={callbackUrl}
-                      onChange={(e) => setCallbackUrl(e.target.value)}
-                      placeholder="http://127.0.0.1:.../callback?..."
-                      className="font-mono text-xs"
-                    />
+                    {step === "waiting" && (
+                      <div className="flex items-center gap-3 my-1">
+                        <div className="flex-1 h-px bg-border" />
+                        <span className="text-xs text-text-muted uppercase tracking-wider">Remote access / manual paste</span>
+                        <div className="flex-1 h-px bg-border" />
+                      </div>
+                    )}
+                    {authData?.authUrl && (
+                      <div>
+                        <p className="text-sm font-medium mb-1">Step 1: Authorize in your browser</p>
+                        <div className="flex gap-2">
+                          <Input value={authData.authUrl} readOnly className="flex-1 font-mono text-xs" />
+                          <Button variant="secondary" icon={copied === "auth_url" ? "check" : "content_copy"} onClick={() => copy(authData.authUrl, "auth_url")}>
+                            Copy
+                          </Button>
+                        </div>
+                      </div>
+                    )}
+                    <div>
+                      <p className="text-sm text-text-muted mb-2">
+                        {step === "input"
+                          ? "Popup was blocked. After authorizing in the browser, paste the full callback URL here:"
+                          : "When accessing 9Router remotely, your browser redirects to a 127.0.0.1 callback URL that cannot connect. Copy that full URL from your browser's address bar and paste it here:"}
+                      </p>
+                      <Input
+                        value={callbackUrl}
+                        onChange={(e) => setCallbackUrl(e.target.value)}
+                        placeholder={provider === "google-ai-plan" ? "http://127.0.0.1:.../oauth2callback?state=...&code=..." : "http://127.0.0.1:.../callback?..."}
+                        className="font-mono text-xs"
+                      />
+                    </div>
                     <div className="flex gap-2">
                       <Button onClick={handleManualSubmit} fullWidth disabled={!callbackUrl}>Connect</Button>
                       <Button onClick={handleClose} variant="ghost" fullWidth>Cancel</Button>

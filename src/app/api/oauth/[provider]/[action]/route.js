@@ -679,6 +679,11 @@ export async function POST(request, { params }) {
         testStatus: "active",
       }, reconnectConnectionId);
 
+      if (provider === "google-ai-plan") {
+        if (state) clearGoogleAiPlanSession(state);
+        stopGoogleAiPlanProxy();
+      }
+
       return NextResponse.json({ 
         success: true, 
         connection: {

@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   nextResponse: Symbol("next"),
@@ -304,5 +304,54 @@ describe("dashboard guard helpers", () => {
     });
 
     expect(__test__.extractApiKey(apiRequest)).toBe("header-key");
+  });
+});
+
+describe("dashboard guard redirect origin", () => {
+  const originalBaseUrl = process.env.BASE_URL;
+  const originalPublicBaseUrl = process.env.NEXT_PUBLIC_BASE_URL;
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    delete process.env.BASE_URL;
+    delete process.env.NEXT_PUBLIC_BASE_URL;
+    mocks.getSettings.mockResolvedValue({ requireLogin: true });
+    mocks.verifyDashboardAuthToken.mockResolvedValue(false);
+  });
+
+  afterEach(() => {
+    if (originalBaseUrl === undefined) delete process.env.BASE_URL;
+    else process.env.BASE_URL = originalBaseUrl;
+    if (originalPublicBaseUrl === undefined) delete process.env.NEXT_PUBLIC_BASE_URL;
+    else process.env.NEXT_PUBLIC_BASE_URL = originalPublicBaseUrl;
+  });
+
+  it("redirects / and /dashboard using BASE_URL when configured", async () => {
+    process.env.BASE_URL = "https://router.example.com/";
+    process.env.NEXT_PUBLIC_BASE_URL = "https://fallback.example.com";
+
+    const rootRes = await proxy(request("/"));
+    expect(rootRes.status).toBe(307);
+    expect(rootRes.url.toString()).toBe("https://router.example.com/dashboard");
+
+    const dashRes = await proxy(request("/dashboard"));
+    expect(dashRes.status).toBe(307);
+    expect(dashRes.url.toString()).toBe("https://router.example.com/login");
+  });
+
+  it("falls back to NEXT_PUBLIC_BASE_URL when BASE_URL is unset", async () => {
+    process.env.NEXT_PUBLIC_BASE_URL = "https://public.example.com/subpath";
+
+    const rootRes = await proxy(request("/"));
+    expect(rootRes.status).toBe(307);
+    expect(rootRes.url.toString()).toBe("https://public.example.com/dashboard");
+  });
+
+  it("ignores malformed or non-http BASE_URL and falls back to request.url", async () => {
+    process.env.BASE_URL = "javascript:alert(1)";
+
+    const rootRes = await proxy(request("/"));
+    expect(rootRes.status).toBe(307);
+    expect(rootRes.url.toString()).toBe("http://localhost/dashboard");
   });
 });
